@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secret Santa</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: linear-gradient(160deg, #0f3d2e, #1b5e43); color: #222; padding: 20px;
+  }
+  .card {
+    background: #fffdf8; width: 100%; max-width: 440px; border-radius: 16px;
+    padding: 28px; box-shadow: 0 12px 40px rgba(0,0,0,.3);
+  }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; color: #b3202a; }
+  p.sub { margin: 0 0 20px; color: #666; font-size: .95rem; }
+  label { display: block; font-weight: 600; margin: 14px 0 6px; font-size: .9rem; }
+  textarea, input {
+    width: 100%; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px;
+    font: inherit; background: #fff;
+  }
+  textarea { min-height: 160px; resize: vertical; }
+  button {
+    margin-top: 16px; width: 100%; padding: 12px; border: 0; border-radius: 8px;
+    background: #b3202a; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #961a23; }
+  button.secondary { background: #1b5e43; }
+  button.secondary:hover { background: #144a34; }
+  .msg { margin-top: 12px; font-size: .9rem; color: #b3202a; min-height: 1.2em; }
+  .result {
+    margin-top: 20px; padding: 20px; border-radius: 12px; background: #fdf1f1;
+    text-align: center; border: 2px dashed #b3202a;
+  }
+  .result .name { font-size: 1.8rem; font-weight: 700; color: #b3202a; margin: 6px 0; }
+  .note { margin-top: 12px; font-size: .9rem; color: #444; white-space: pre-wrap; }
+  .hidden { display: none; }
+  .small { font-size: .8rem; color: #888; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <!-- ORGANIZER VIEW -->
+  <div id="organizer" class="hidden">
+    <h1>🎅 Secret Santa</h1>
+    <p class="sub">Enter everyone's name, one per line. You'll get a link to share.</p>
+    <label for="names">Participants</label>
+    <textarea id="names">
+Kiran
+Bruna
+Meena
+Mukesh
+Amit
+Bhavna
+Becky
+Krishan
+Shey
+Priya
+Ishan
+Csilla
+Oma
+Kat
+Rod      
+Robi
+Linda
+Stefan
+Andrew
+Riana 
+Dadima
+Ramesh
+Nora
+Dini
+Brigitte
+Sutesh
+Minnie
+Rav
+    </textarea>
+    <label for="note">Note for everyone (optional)</label>
+    <input id="note" placeholder="e.g. Budget $25 · Exchange on Dec 20">
+    <button id="generate">Create link</button>
+    <div class="msg" id="orgMsg"></div>
+    <div id="linkBox" class="hidden">
+      <label for="link">Share this link</label>
+      <input id="link" readonly>
+      <button class="secondary" id="copy">Copy link</button>
+      <p class="small">The pairings are scrambled inside the link, so you won't see them either. Generating again creates completely new pairings.</p>
+    </div>
+  </div>
+
+  <!-- PARTICIPANT VIEW -->
+  <div id="participant" class="hidden">
+    <h1>🎁 Secret Santa</h1>
+    <p class="sub">Type your name to find out who you're buying for.</p>
+    <label for="me">Your name</label>
+    <input id="me" autocomplete="off" placeholder="Your name">
+    <button id="reveal">Reveal my person</button>
+    <div class="msg" id="partMsg"></div>
+    <div id="result" class="result hidden">
+      You're buying a gift for
+      <div class="name" id="recipient"></div>
+      <div class="note" id="noteOut"></div>
+    </div>
+    <p class="small">Only look up your own name. Keep it secret! 🤫</p>
+  </div>
+
+</div>
+
+<script>
+const enc = new TextEncoder(), dec = new TextDecoder();
+const norm = s => s.trim().replace(/\s+/g, ' ').toLowerCase();
+const $ = id => document.getElementById(id);
+
+async function sha(str) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(str)));
+}
+const b64 = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64 = s => {
+  s = s.replace(/-/g,'+').replace(/_/g,'/'); while (s.length % 4) s += '=';
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+};
+async function keystream(salt, name, len) {
+  const out = [];
+  for (let i = 0; out.length < len; i++) out.push(...await sha(salt + '|k|' + i + '|' + name));
+  return out.slice(0, len);
+}
+async function lookupKey(salt, name) {
+  return b64((await sha(salt + '|id|' + name)).slice(0, 9));
+}
+async function xorWith(bytes, salt, name) {
+  const ks = await keystream(salt, name, bytes.length);
+  return bytes.map((b, i) => b ^ ks[i]);
+}
+function randInt(n) {
+  const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n;
+}
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = randInt(i + 1); [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+// ---------- Organizer ----------
+async function generate() {
+  const msg = $('orgMsg'); msg.textContent = '';
+  const names = $('names').value.split('\n').map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  if (names.length < 3) { msg.textContent = 'Please enter at least 3 names.'; return; }
+  const seen = new Set();
+  for (const n of names) {
+    if (seen.has(norm(n))) { msg.textContent = `"${n}" appears twice. Names must be unique.`; return; }
+    seen.add(norm(n));
+  }
+
+  // One big loop: nobody gets themselves, no tiny closed pairs.
+  const order = shuffle([...names]);
+  const saltBytes = new Uint8Array(12); crypto.getRandomValues(saltBytes);
+  const salt = b64(saltBytes);
+  const d = {};
+  for (let i = 0; i < order.length; i++) {
+    const giver = norm(order[i]);
+    const recipient = order[(i + 1) % order.length];
+    const cipher = await xorWith(enc.encode(recipient), salt, giver);
+    d[await lookupKey(salt, giver)] = b64(cipher);
+  }
+  // Shuffle storage order so the link reveals nothing about the loop
+  const shuffled = {};
+  for (const k of shuffle(Object.keys(d))) shuffled[k] = d[k];
+
+  const payload = { s: salt, d: shuffled, n: $('note').value.trim() };
+  const data = b64(enc.encode(JSON.stringify(payload)));
+  const url = location.origin + location.pathname + '#' + data;
+  $('link').value = url;
+  $('linkBox').classList.remove('hidden');
+}
+
+// ---------- Participant ----------
+async function reveal(payload) {
+  const msg = $('partMsg'); msg.textContent = '';
+  $('result').classList.add('hidden');
+  const me = norm($('me').value);
+  if (!me) { msg.textContent = 'Please type your name.'; return; }
+  const key = await lookupKey(payload.s, me);
+  const cipher = payload.d[key];
+  if (!cipher) { msg.textContent = "That name isn't on the list. Check the spelling."; return; }
+  const plain = await xorWith(unb64(cipher), payload.s, me);
+  $('recipient').textContent = dec.decode(new Uint8Array(plain));
+  $('noteOut').textContent = payload.n || '';
+  $('result').classList.remove('hidden');
+}
+
+// ---------- Startup ----------
+(function init() {
+  const hash = location.hash.slice(1);
+  if (hash) {
+    try {
+      const payload = JSON.parse(dec.decode(unb64(hash)));
+      if (!payload.s || !payload.d) throw 0;
+      $('participant').classList.remove('hidden');
+      $('reveal').onclick = () => reveal(payload);
+      $('me').addEventListener('keydown', e => { if (e.key === 'Enter') reveal(payload); });
+      return;
+    } catch (e) { /* fall through to organizer */ }
+  }
+  $('organizer').classList.remove('hidden');
+  $('generate').onclick = generate;
+  $('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('link').value); $('copy').textContent = 'Copied! ✓'; }
+    catch { $('link').select(); document.execCommand('copy'); $('copy').textContent = 'Copied! ✓'; }
+    setTimeout(() => $('copy').textContent = 'Copy link', 2000);
+  };
+})();
+</script>
+</body>
+</html>
