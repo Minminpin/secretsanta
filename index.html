@@ -12,49 +12,92 @@
     background: linear-gradient(160deg, #0f3d2e, #1b5e43); color: #222; padding: 20px;
   }
   .card {
-    background: #fffdf8; width: 100%; max-width: 440px; border-radius: 16px;
+    background: #fffdf8; width: 100%; max-width: 460px; border-radius: 16px;
     padding: 28px; box-shadow: 0 12px 40px rgba(0,0,0,.3);
   }
   h1 { margin: 0 0 4px; font-size: 1.6rem; color: #b3202a; }
+  h2 { margin: 0 0 6px; font-size: 1.05rem; color: #1b5e43; }
   p.sub { margin: 0 0 20px; color: #666; font-size: .95rem; }
   label { display: block; font-weight: 600; margin: 14px 0 6px; font-size: .9rem; }
-  input {
+  input, textarea {
     width: 100%; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px;
     font: inherit; background: #fff;
   }
+  textarea { min-height: 100px; resize: vertical; }
   button {
-    margin-top: 16px; width: 100%; padding: 12px; border: 0; border-radius: 8px;
+    margin-top: 12px; width: 100%; padding: 12px; border: 0; border-radius: 8px;
     background: #b3202a; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
   }
   button:hover { background: #961a23; }
-  .msg { margin-top: 12px; font-size: .9rem; color: #b3202a; min-height: 1.2em; }
+  button.green { background: #1b5e43; }
+  button.green:hover { background: #144a34; }
+  button:disabled { opacity: .6; cursor: default; }
+  .msg { margin-top: 10px; font-size: .9rem; color: #b3202a; min-height: 1.2em; }
+  .ok { color: #1b5e43; }
   .result {
-    margin-top: 20px; padding: 20px; border-radius: 12px; background: #fdf1f1;
+    margin-top: 4px; padding: 20px; border-radius: 12px; background: #fdf1f1;
     text-align: center; border: 2px dashed #b3202a;
   }
   .result .name { font-size: 1.8rem; font-weight: 700; color: #b3202a; margin: 6px 0; }
-  .note { margin-top: 12px; font-size: .9rem; color: #444; white-space: pre-wrap; }
+  .note { margin-top: 10px; font-size: .9rem; color: #444; white-space: pre-wrap; }
+  .panel { margin-top: 18px; padding: 16px; border-radius: 12px; background: #eef6f1; }
+  .hint { white-space: pre-wrap; font-size: .95rem; color: #222; }
+  .empty { color: #777; font-style: italic; font-size: .9rem; }
   .hidden { display: none; }
   .small { font-size: .8rem; color: #888; margin-top: 14px; }
+  .back { background: none; color: #888; font-weight: 400; font-size: .85rem; margin-top: 8px; padding: 6px; }
+  .back:hover { background: none; color: #444; }
 </style>
 </head>
 <body>
 <div class="card">
   <h1>🎁 Secret Santa</h1>
-  <p class="sub">Type your name to find out who you're buying for.</p>
-  <label for="me">Your name</label>
-  <input id="me" autocomplete="off" placeholder="Your name">
-  <button id="reveal">Reveal my person</button>
-  <div class="msg" id="msg"></div>
-  <div id="result" class="result hidden">
-    You're buying a gift for
-    <div class="name" id="recipient"></div>
-    <div class="note" id="noteOut"></div>
+
+  <!-- Step 1: name -->
+  <div id="stepName">
+    <p class="sub">Type your name to get started.</p>
+    <label for="me">Your name</label>
+    <input id="me" autocomplete="off" placeholder="Your name">
+    <button id="next">Next</button>
+    <div class="msg" id="msg"></div>
   </div>
+
+  <!-- Step 2: write hint first -->
+  <div id="stepHint" class="hidden">
+    <p class="sub">Hi <b id="hiName"></b>! Before you see who you're buying for, give your Secret Santa a hint about what you'd like.</p>
+    <label for="firstHint">Your wishlist hint</label>
+    <textarea id="firstHint" maxlength="500" placeholder="e.g. I love dark chocolate, cozy socks, and anything with cats. No candles please!"></textarea>
+    <button id="saveAndReveal">Save hint &amp; reveal my person</button>
+    <div class="msg" id="hintMsg"></div>
+    <button class="back" id="back1">← Not you?</button>
+  </div>
+
+  <!-- Step 3: reveal -->
+  <div id="stepReveal" class="hidden">
+    <div class="result">
+      You're buying a gift for
+      <div class="name" id="recipient"></div>
+      <div class="note" id="noteOut"></div>
+    </div>
+
+    <div class="panel">
+      <h2>💡 <span id="recipName"></span>'s wishlist hint</h2>
+      <div id="theirHint" class="empty">Loading…</div>
+    </div>
+
+    <div class="panel">
+      <h2>✏️ Your hint for your Secret Santa</h2>
+      <textarea id="myHint" maxlength="500"></textarea>
+      <button class="green" id="update">Update my hint</button>
+      <div class="msg" id="saveMsg"></div>
+    </div>
+    <button class="back" id="back2">← Not you?</button>
+  </div>
+
   <p class="small">Only look up your own name. Keep it secret! 🤫</p>
 </div>
 
-<script>
+<script type="module">
 // ======== EDIT THESE ========
 const NAMES = [
   "Kiran",
@@ -88,10 +131,33 @@ const NAMES = [
 ];
 const NOTE = "";              // e.g. "Budget $25 · Exchange on Dec 20"
 const DRAW = "xmas-2026-a";   // change this to anything else for a completely new draw
+
+// Paste your Firebase config here (from Firebase console → Project settings → Your apps)
+const FIREBASE_CONFIG = {
+  apiKey: "PASTE_HERE",
+  authDomain: "PASTE_HERE",
+  projectId: "PASTE_HERE",
+  storageBucket: "PASTE_HERE",
+  messagingSenderId: "PASTE_HERE",
+  appId: "PASTE_HERE"
+};
 // ============================
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const norm = s => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const $ = id => document.getElementById(id);
+const show = step => ['stepName', 'stepHint', 'stepReveal']
+  .forEach(s => $(s).classList.toggle('hidden', s !== step));
+
+let db = null;
+try {
+  if (!FIREBASE_CONFIG.apiKey.startsWith("PASTE")) {
+    db = getFirestore(initializeApp(FIREBASE_CONFIG));
+  }
+} catch (e) { console.error(e); }
 
 async function seededRandom(seed, i) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seed + '|' + i));
@@ -99,35 +165,133 @@ async function seededRandom(seed, i) {
 }
 
 async function makePairs() {
-  // Sort first so the draw doesn't depend on list order
   const list = [...NAMES].map(n => n.trim()).filter(Boolean)
     .sort((a, b) => norm(a).localeCompare(norm(b)));
   for (let i = list.length - 1; i > 0; i--) {
     const j = (await seededRandom(DRAW + '|' + list.join(','), i)) % (i + 1);
     [list[i], list[j]] = [list[j], list[i]];
   }
-  // One big loop: nobody gets themselves, no two people just swap
   const pairs = {};
   list.forEach((name, i) => { pairs[norm(name)] = list[(i + 1) % list.length]; });
   return pairs;
 }
 
-let pairsPromise = makePairs();
+const pairsPromise = makePairs();
+const displayName = key => NAMES.find(n => norm(n) === key) || key;
+let currentMe = null;
+let unsubscribe = null;
 
-async function reveal() {
+async function saveHint(text) {
+  await setDoc(doc(db, 'hints', currentMe), { text, updated: serverTimestamp() });
+}
+
+// Step 1 → check name, skip hint step if they already have one
+async function next() {
   $('msg').textContent = '';
-  $('result').classList.add('hidden');
   const me = norm($('me').value);
   if (!me) { $('msg').textContent = 'Please type your name.'; return; }
   const pairs = await pairsPromise;
   if (!pairs[me]) { $('msg').textContent = "That name isn't on the list. Check the spelling."; return; }
-  $('recipient').textContent = pairs[me];
-  $('noteOut').textContent = NOTE;
-  $('result').classList.remove('hidden');
+  currentMe = me;
+
+  if (!db) { reveal(''); return; }   // hints not set up: just reveal
+
+  $('next').disabled = true;
+  try {
+    const mine = await getDoc(doc(db, 'hints', me));
+    const existing = mine.exists() ? (mine.data().text || '').trim() : '';
+    if (existing) { reveal(existing); }
+    else {
+      $('hiName').textContent = displayName(me);
+      $('firstHint').value = '';
+      $('hintMsg').textContent = '';
+      show('stepHint');
+      $('firstHint').focus();
+    }
+  } catch (e) {
+    console.error(e);
+    $('msg').textContent = "Couldn't connect. Please try again.";
+  }
+  $('next').disabled = false;
 }
 
-$('reveal').onclick = reveal;
-$('me').addEventListener('keydown', e => { if (e.key === 'Enter') reveal(); });
+// Step 2 → save hint, then reveal
+async function saveAndReveal() {
+  const text = $('firstHint').value.trim().slice(0, 500);
+  if (text.length < 3) { $('hintMsg').textContent = 'Please write a short hint first. 🙂'; return; }
+  $('saveAndReveal').disabled = true;
+  $('hintMsg').className = 'msg';
+  $('hintMsg').textContent = 'Saving…';
+  try {
+    await saveHint(text);
+    reveal(text);
+  } catch (e) {
+    console.error(e);
+    $('hintMsg').textContent = "Couldn't save. Please try again.";
+  }
+  $('saveAndReveal').disabled = false;
+}
+
+// Step 3 → show recipient and their hint (live)
+async function reveal(myText) {
+  const recipient = (await pairsPromise)[currentMe];
+  $('recipient').textContent = recipient;
+  $('recipName').textContent = recipient;
+  $('noteOut').textContent = NOTE;
+  $('myHint').value = myText;
+  $('saveMsg').textContent = '';
+  show('stepReveal');
+
+  if (!db) {
+    $('theirHint').className = 'empty';
+    $('theirHint').textContent = 'Hints are not set up yet.';
+    $('update').disabled = true;
+    return;
+  }
+  if (unsubscribe) unsubscribe();
+  unsubscribe = onSnapshot(doc(db, 'hints', norm(recipient)), snap => {
+    const text = snap.exists() ? (snap.data().text || '').trim() : '';
+    $('theirHint').className = text ? 'hint' : 'empty';
+    $('theirHint').textContent = text ||
+      `${recipient} hasn't opened the page yet. Their hint will appear here once they do, so check back in a few days!`;
+  }, err => {
+    console.error(err);
+    $('theirHint').className = 'empty';
+    $('theirHint').textContent = "Couldn't load hints right now.";
+  });
+}
+
+async function update() {
+  const text = $('myHint').value.trim().slice(0, 500);
+  if (text.length < 3) { $('saveMsg').className = 'msg'; $('saveMsg').textContent = "Your hint can't be empty."; return; }
+  $('update').disabled = true;
+  $('saveMsg').className = 'msg';
+  $('saveMsg').textContent = 'Saving…';
+  try {
+    await saveHint(text);
+    $('saveMsg').className = 'msg ok';
+    $('saveMsg').textContent = 'Updated! 🎄';
+  } catch (e) {
+    console.error(e);
+    $('saveMsg').textContent = "Couldn't save. Please try again.";
+  }
+  $('update').disabled = false;
+}
+
+function back() {
+  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+  currentMe = null;
+  $('me').value = '';
+  $('msg').textContent = '';
+  show('stepName');
+}
+
+$('next').onclick = next;
+$('me').addEventListener('keydown', e => { if (e.key === 'Enter') next(); });
+$('saveAndReveal').onclick = saveAndReveal;
+$('update').onclick = update;
+$('back1').onclick = back;
+$('back2').onclick = back;
 </script>
 </body>
 </html>
