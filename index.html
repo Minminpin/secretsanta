@@ -189,7 +189,7 @@ async function saveHint(text) {
 async function next() {
   $('msg').textContent = '';
   const me = norm($('me').value);
-  if (!me) { $('msg').textContent = 'Please type your name.'; return; }
+  if (!me) { $('msg').textContent = 'Please type your first name.'; return; }
   const pairs = await pairsPromise;
   if (!pairs[me]) { $('msg').textContent = "That name isn't on the list. Check the spelling."; return; }
   currentMe = me;
